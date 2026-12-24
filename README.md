@@ -108,6 +108,25 @@ python predict.py --fusion concat --modality both
 - **类别不平衡处理**：加权交叉熵（可选 Focal Loss）。
 - **预处理**：文本清洗（去 URL / @提及 / RT，保留 hashtag 关键词与 emoji）；图片增强（RandomResizedCrop / 水平翻转 / 颜色抖动，仅训练时）。
 
+### 进阶实验（可选）
+
+`train.py` 还支持两个额外开关，用于探索更激进的方案：
+
+```bash
+python train.py --fusion concat --modality both --loss focal                # Focal Loss（类别不平衡）
+python train.py --fusion concat --modality both --tune_backbone --batch_size 32  # 微调 CLIP 主干
+```
+
+实验结果（验证集）：
+
+| 方案 | 准确率 | 宏 F1 |
+|---|---|---|
+| 冻结 CLIP + 加权 CE（默认） | 76.17% | **66.26%** |
+| 微调 CLIP 主干 + 加权 CE | 72.50% | 62.23% |
+| 冻结 CLIP + Focal Loss | 64.00% | 59.26% |
+
+**结论**：微调主干在小样本上过拟合、Focal Loss 在本任务上亦不适用，默认的「冻结 CLIP + 加权 CE」即为最优方案。
+
 ---
 
 ## 5. 参考仓库与论文
