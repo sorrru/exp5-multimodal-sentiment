@@ -40,6 +40,14 @@ def make_bar_chart(m, save_path):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib import font_manager
+    # 使用系统可用的中文字体，避免中文标签显示为方框
+    available = {x.name for x in font_manager.fontManager.ttflist}
+    for f in ["Hiragino Sans GB", "PingFang SC", "STHeiti", "Arial Unicode MS"]:
+        if f in available:
+            plt.rcParams["font.sans-serif"] = [f]
+            break
+    plt.rcParams["axes.unicode_minus"] = False
     order = ["concat_both", "gated_both", "attn_both", "concat_text", "concat_image"]
     names = ["concat\n(双模态)", "gated\n(双模态)", "attn\n(双模态)", "仅文本", "仅图像"]
     acc = [m[k]["accuracy"] * 100 for k in order]
@@ -130,8 +138,7 @@ def main():
     c_acc, c_f1, c_wf1 = c["accuracy"], c["macro_f1"], c["weighted_f1"]
     neu_f1 = c["per_class"]["neutral"]["f1"]
     text_f1 = m["concat_text"]["macro_f1"]
-    best_fusion = max(["concat", "gated", "attn"],
-                      key=lambda k: m[f"{k}_both"]["macro_f1"])
+    image_f1 = m["concat_image"]["macro_f1"]
 
     # 图表
     report_dir = os.path.join(HERE, "report")
@@ -167,10 +174,9 @@ def main():
     repl = {
         "{{STUDENT_ID}}": args.id, "{{NAME}}": args.name, "{{GITHUB_URL}}": args.github,
         "{{CONCAT_ACC}}": pct(c_acc), "{{CONCAT_MACRO_F1}}": pct(c_f1), "{{CONCAT_WEIGHTED_F1}}": pct(c_wf1),
-        "{{CONCAT_MINUS_TEXT}}": f"{(c_f1 - text_f1) * 100:+.2f} 个百分点",
         "{{MAIN_METRICS_TABLE}}": main_table, "{{FUSION_TABLE}}": fusion_table,
-        "{{ABLATION_TABLE}}": ablation_table, "{{BEST_FUSION}}": best_fusion,
-        "{{TEXT_ACC}}": pct(m['concat_text']['accuracy']), "{{IMAGE_ACC}}": pct(m['concat_image']['accuracy']),
+        "{{ABLATION_TABLE}}": ablation_table,
+        "{{TEXT_MACRO_F1}}": pct(text_f1), "{{IMAGE_MACRO_F1}}": pct(image_f1),
         "{{NEU_F1}}": pct(neu_f1), "{{BAD_CASES}}": bad_text,
         "{{CONCAT_CURVE}}": os.path.join(HERE, "output", "concat_both", "training_curve.png"),
         "{{CONCAT_CM}}": os.path.join(HERE, "output", "concat_both", "confusion_matrix.png"),
