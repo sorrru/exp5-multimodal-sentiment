@@ -63,18 +63,23 @@ class MultimodalSentimentModel(nn.Module):
     """
 
     def __init__(self, clip, embed_dim, proj_dim, hidden_dims, dropout,
-                 num_classes, fusion="concat", modality="both"):
+                 num_classes, fusion="concat", modality="both", tune_backbone=False):
         super().__init__()
         self.clip = clip
         self.modality = modality
+        self.tune_backbone = tune_backbone
         self.embed_dim = embed_dim
         self.head = FusionHead(embed_dim, proj_dim, hidden_dims, dropout, num_classes, fusion)
 
     def forward(self, input_ids=None, attention_mask=None, pixel_values=None):
-        # 调用完整前向，一次性拿到两个模态的投影特征 text_embeds / image_embeds（各 [B, embed_dim]）
-        with torch.no_grad():
+        # 微调主干时不加 no_grad，让梯度回传到 CLIP；否则冻结主干只训练融合头
+        if self.tune_backbone:
             out = self.clip(input_ids=input_ids, attention_mask=attention_mask,
                             pixel_values=pixel_values, return_dict=True)
+        else:
+            with torch.no_grad():
+                out = self.clip(input_ids=input_ids, attention_mask=attention_mask,
+                                pixel_values=pixel_values, return_dict=True)
         text_emb = out.text_embeds
         image_emb = out.image_embeds
 
@@ -92,7 +97,11 @@ class FocalLoss(nn.Module):
 
     def __init__(self, alpha=None, gamma=2.0):
         super().__init__()
-        self.alpha = alpha
+        # 注册为 buffer，使 .to(device) 能正确同步到 GPU/MPS
+        if alpha is not None:
+            self.register_buffer("alpha", alpha)
+        else:
+            self.alpha = None
         self.gamma = gamma
 
     def forward(self, logits, target):

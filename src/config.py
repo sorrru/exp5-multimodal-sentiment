@@ -37,6 +37,8 @@ class Config:
     loss: str = "ce"                     # ce / focal
     focal_gamma: float = 2.0
     use_weighted_loss: bool = True       # 类别不平衡，使用类别加权
+    tune_backbone: bool = False          # 是否微调 CLIP 主干
+    backbone_lr: float = 2e-5            # 微调主干时的学习率（远小于融合头）
     image_aug: bool = True               # 训练时图片增强
     device: str = "auto"                 # auto / cuda / mps / cpu
 

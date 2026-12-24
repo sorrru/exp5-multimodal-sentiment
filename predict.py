@@ -21,6 +21,7 @@ def parse_args():
     p.add_argument("--fusion", type=str, default="concat", choices=["concat", "gated", "attn"])
     p.add_argument("--modality", type=str, default="both", choices=["both", "text", "image"])
     p.add_argument("--run_dir", type=str, default=None)
+    p.add_argument("--tune_backbone", action="store_true")
     p.add_argument("--device", type=str, default=None)
     return p.parse_args()
 
@@ -29,28 +30,35 @@ def main():
     args = parse_args()
     cfg = Config()
     cfg.fusion, cfg.modality = args.fusion, args.modality
+    cfg.tune_backbone = args.tune_backbone
     run_dir = args.run_dir or os.path.join(cfg.output_dir, f"{cfg.fusion}_{cfg.modality}")
-    head_path = os.path.join(run_dir, "head.pt")
-    meta_path = os.path.join(run_dir, "metrics.json")
-    if not os.path.exists(head_path):
-        raise FileNotFoundError(f"未找到融合头权重 {head_path}，请先运行 train.py")
+    ckpt_path = os.path.join(run_dir, "full.pt" if cfg.tune_backbone else "head.pt")
+    if not os.path.exists(ckpt_path):
+        raise FileNotFoundError(f"未找到权重 {ckpt_path}，请先运行 train.py")
 
     set_seed(cfg.seed)
     device = resolve_device(args.device or cfg.device)
-    print(f"[device] {device}  [fusion] {cfg.fusion}  [modality] {cfg.modality}")
+    print(f"[device] {device}  [fusion] {cfg.fusion}  [modality] {cfg.modality}  "
+          f"[tune_backbone] {cfg.tune_backbone}")
 
     tokenizer = CLIPTokenizer.from_pretrained(cfg.clip_model)
     img_processor = CLIPImageProcessor.from_pretrained(cfg.clip_model)
     clip = CLIPModel.from_pretrained(cfg.clip_model).to(device)
-    clip.eval()
-    for p in clip.parameters():
-        p.requires_grad = False
+    if not cfg.tune_backbone:
+        clip.eval()
+        for p in clip.parameters():
+            p.requires_grad = False
 
     model = MultimodalSentimentModel(
         clip, cfg.embed_dim, cfg.proj_dim, cfg.hidden_dims, cfg.dropout,
         num_classes=len(cfg.label2id), fusion=cfg.fusion, modality=cfg.modality,
+        tune_backbone=cfg.tune_backbone,
     ).to(device)
-    model.head.load_state_dict(torch.load(head_path, map_location=device))
+    state = torch.load(ckpt_path, map_location=device)
+    if cfg.tune_backbone:
+        model.load_state_dict(state)
+    else:
+        model.head.load_state_dict(state)
     model.eval()
 
     test_pairs = load_pairs(cfg.test_file)

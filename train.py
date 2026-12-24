@@ -33,6 +33,8 @@ def parse_args():
     p.add_argument("--lr", type=float, default=None)
     p.add_argument("--loss", type=str, default=None, choices=["ce", "focal"])
     p.add_argument("--no_image_aug", action="store_true")
+    p.add_argument("--tune_backbone", action="store_true")
+    p.add_argument("--backbone_lr", type=float, default=None)
     p.add_argument("--device", type=str, default=None)
     return p.parse_args()
 
@@ -57,9 +59,12 @@ def main():
     args = parse_args()
     cfg = Config()
     for k, v in [("fusion", args.fusion), ("modality", args.modality), ("epochs", args.epochs),
-                 ("batch_size", args.batch_size), ("lr", args.lr), ("loss", args.loss)]:
+                 ("batch_size", args.batch_size), ("lr", args.lr), ("loss", args.loss),
+                 ("backbone_lr", args.backbone_lr)]:
         if v is not None:
             setattr(cfg, k, v)
+    if args.tune_backbone:
+        cfg.tune_backbone = True
     if args.no_image_aug:
         cfg.image_aug = False
     if args.device is not None:
@@ -67,21 +72,28 @@ def main():
 
     set_seed(cfg.seed)
     device = resolve_device(cfg.device)
-    print(f"[device] {device}  [fusion] {cfg.fusion}  [modality] {cfg.modality}  [loss] {cfg.loss}")
+    print(f"[device] {device}  [fusion] {cfg.fusion}  [modality] {cfg.modality}  "
+          f"[loss] {cfg.loss}  [tune_backbone] {cfg.tune_backbone}")
 
     # 幂等保护：已完成的配置直接跳过（支持断点续跑）
-    run_dir = os.path.join(cfg.output_dir, f"{cfg.fusion}_{cfg.modality}")
+    suffix = ""
+    if cfg.loss != "ce":
+        suffix += f"_{cfg.loss}"
+    if cfg.tune_backbone:
+        suffix += "_tune"
+    run_dir = os.path.join(cfg.output_dir, f"{cfg.fusion}_{cfg.modality}{suffix}")
     if os.path.exists(os.path.join(run_dir, "metrics.json")):
         print(f"[skip] {run_dir}/metrics.json 已存在，跳过训练")
         return
 
-    # ---------- 加载 CLIP 主干（冻结） ----------
+    # ---------- 加载 CLIP 主干 ----------
     tokenizer = CLIPTokenizer.from_pretrained(cfg.clip_model)
     img_processor = CLIPImageProcessor.from_pretrained(cfg.clip_model)
     clip = CLIPModel.from_pretrained(cfg.clip_model).to(device)
-    clip.eval()
-    for p in clip.parameters():
-        p.requires_grad = False
+    if not cfg.tune_backbone:
+        clip.eval()
+        for p in clip.parameters():
+            p.requires_grad = False
 
     # ---------- 划分训练/验证集（分层抽样） ----------
     pairs = load_pairs(cfg.train_file)
@@ -121,9 +133,16 @@ def main():
     model = MultimodalSentimentModel(
         clip, cfg.embed_dim, cfg.proj_dim, cfg.hidden_dims, cfg.dropout,
         num_classes=len(cfg.label2id), fusion=cfg.fusion, modality=cfg.modality,
+        tune_backbone=cfg.tune_backbone,
     ).to(device)
     criterion = build_loss(cfg, class_weights).to(device)
-    optimizer = torch.optim.AdamW(model.head.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
+    if cfg.tune_backbone:
+        optimizer = torch.optim.AdamW([
+            {"params": model.head.parameters(), "lr": cfg.lr},
+            {"params": model.clip.parameters(), "lr": cfg.backbone_lr},
+        ], weight_decay=cfg.weight_decay)
+    else:
+        optimizer = torch.optim.AdamW(model.head.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     total_steps = len(train_loader) * cfg.epochs
     warmup = int(total_steps * cfg.warmup_ratio)
     scheduler = torch.optim.lr_scheduler.LinearLR(
@@ -164,7 +183,10 @@ def main():
             best_f1, best_epoch = m["macro_f1"], epoch
             patience_left = cfg.patience
             best_metrics = m
-            best_state = {k: v.cpu().clone() for k, v in model.head.state_dict().items()}
+            if cfg.tune_backbone:
+                best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
+            else:
+                best_state = {k: v.cpu().clone() for k, v in model.head.state_dict().items()}
         else:
             patience_left -= 1
             if patience_left <= 0:
@@ -172,13 +194,14 @@ def main():
                 break
 
     # ---------- 保存结果 ----------
-    run_dir = os.path.join(cfg.output_dir, f"{cfg.fusion}_{cfg.modality}")
     os.makedirs(run_dir, exist_ok=True)
-    torch.save(best_state, os.path.join(run_dir, "head.pt"))
+    ckpt_name = "full.pt" if cfg.tune_backbone else "head.pt"
+    torch.save(best_state, os.path.join(run_dir, ckpt_name))
     meta = {
         "fusion": cfg.fusion, "modality": cfg.modality, "clip_model": cfg.clip_model,
         "embed_dim": cfg.embed_dim, "proj_dim": cfg.proj_dim, "hidden_dims": list(cfg.hidden_dims),
         "dropout": cfg.dropout, "seed": cfg.seed, "best_epoch": best_epoch,
+        "loss": cfg.loss, "tune_backbone": cfg.tune_backbone, "backbone_lr": cfg.backbone_lr,
         "num_classes": len(cfg.label2id), "class_weights": class_weights.tolist() if class_weights is not None else None,
         "metrics": best_metrics,
     }
