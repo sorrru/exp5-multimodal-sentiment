@@ -167,14 +167,14 @@ def main():
     repl = {
         "{{STUDENT_ID}}": args.id, "{{NAME}}": args.name, "{{GITHUB_URL}}": args.github,
         "{{CONCAT_ACC}}": pct(c_acc), "{{CONCAT_MACRO_F1}}": pct(c_f1), "{{CONCAT_WEIGHTED_F1}}": pct(c_wf1),
-        "{{CONCAT_MINUS_TEXT}}": f"{max(0.0, (c_f1 - text_f1)) * 100:.2f} 个百分点",
+        "{{CONCAT_MINUS_TEXT}}": f"{(c_f1 - text_f1) * 100:+.2f} 个百分点",
         "{{MAIN_METRICS_TABLE}}": main_table, "{{FUSION_TABLE}}": fusion_table,
         "{{ABLATION_TABLE}}": ablation_table, "{{BEST_FUSION}}": best_fusion,
         "{{TEXT_ACC}}": pct(m['concat_text']['accuracy']), "{{IMAGE_ACC}}": pct(m['concat_image']['accuracy']),
         "{{NEU_F1}}": pct(neu_f1), "{{BAD_CASES}}": bad_text,
-        "{{CONCAT_CURVE}}": "../output/concat_both/training_curve.png",
-        "{{CONCAT_CM}}": "../output/concat_both/confusion_matrix.png",
-        "{{BAR_CHART}}": "../output/report_bar_chart.png",
+        "{{CONCAT_CURVE}}": os.path.join(HERE, "output", "concat_both", "training_curve.png"),
+        "{{CONCAT_CM}}": os.path.join(HERE, "output", "concat_both", "confusion_matrix.png"),
+        "{{BAR_CHART}}": bar_path,
     }
     for k, v in repl.items():
         assert k in tpl, f"模板缺少占位符 {k}"

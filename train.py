@@ -69,6 +69,12 @@ def main():
     device = resolve_device(cfg.device)
     print(f"[device] {device}  [fusion] {cfg.fusion}  [modality] {cfg.modality}  [loss] {cfg.loss}")
 
+    # 幂等保护：已完成的配置直接跳过（支持断点续跑）
+    run_dir = os.path.join(cfg.output_dir, f"{cfg.fusion}_{cfg.modality}")
+    if os.path.exists(os.path.join(run_dir, "metrics.json")):
+        print(f"[skip] {run_dir}/metrics.json 已存在，跳过训练")
+        return
+
     # ---------- 加载 CLIP 主干（冻结） ----------
     tokenizer = CLIPTokenizer.from_pretrained(cfg.clip_model)
     img_processor = CLIPImageProcessor.from_pretrained(cfg.clip_model)
