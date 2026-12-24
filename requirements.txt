@@ -1,0 +1,13 @@
+# 实验五：多模态情感分析 运行环境（Python 3.11）
+torch==2.16.0
+torchvision==0.29.2
+transformers==5.27.1
+accelerate==1.16.0
+safetensors==0.8.0
+scikit-learn==1.9.1
+numpy==2.4.6
+pandas==3.1.2
+matplotlib==3.11.2
+seaborn==0.13.2
+pillow==13.0.0
+tqdm==4.70.2

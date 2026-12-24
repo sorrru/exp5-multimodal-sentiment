@@ -1,0 +1,21 @@
+# 原始数据（请勿提交）
+data/
+train.txt
+test_without_label.txt
+
+# 运行产物
+output/
+*.pt
+*.pth
+*.ckpt
+runs/
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# 系统
+.DS_Store
