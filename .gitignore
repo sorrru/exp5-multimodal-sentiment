@@ -10,6 +10,10 @@ output/
 *.ckpt
 runs/
 
+# 生成的报告（含个人信息，不提交）
+report/report.md
+report/*.pdf
+
 # Python
 __pycache__/
 *.py[cod]
