@@ -55,7 +55,7 @@ def main():
                 z.write(full, os.path.relpath(full, stage))
     print(f"[done] 提交包已生成 -> {zip_path}")
     print("  包含文件：")
-    for rel in sorted(tracked) + [os.path.basename(pdf) if os.path.exists(pdf) else "",
+    for rel in sorted(tracked) + [f"{args.id}-{args.name}-实验五报告.pdf" if os.path.exists(pdf) else "",
                                    "test_with_label.txt" if os.path.exists(test_out) else ""]:
         if rel:
             print(f"    {rel}")
