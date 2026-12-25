@@ -13,6 +13,11 @@ runs/
 # 生成的报告（含个人信息，不提交）
 report/report.md
 report/*.pdf
+report/*.log
+report/*.aux
+report/*.out
+report/*.fls
+report/*.fdb_latexmk
 
 # Python
 __pycache__/

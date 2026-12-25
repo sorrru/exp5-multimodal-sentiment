@@ -32,8 +32,8 @@ def main():
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(src, dst)
 
-    # 2) 报告 PDF
-    pdf = os.path.join(HERE, "report", f"{args.id}-{args.name}-实验五报告.pdf")
+    # 2) 报告 PDF（由 report/report.tex 按模板编译生成）
+    pdf = os.path.join(HERE, "report", "report.pdf")
     if os.path.exists(pdf):
         shutil.copy2(pdf, os.path.join(stage, f"{args.id}-{args.name}-实验五报告.pdf"))
     else:

@@ -1,0 +1,345 @@
+\documentclass[UTF8,a4paper,12pt,fontset=fandol]{ctexart}
+
+% ==========================================
+% 1. 基础宏包
+% ==========================================
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+
+% ==========================================
+% 2. 页面设置
+% ==========================================
+\geometry{
+    a4paper,
+    left=1.2cm,
+    right=1cm,
+    top=2.5cm,
+    bottom=2.4cm
+}
+
+% 正文中文：Fandol 宋体（跨平台）
+% 正文英文：Times 风格字体
+\setmainfont{texgyretermes-regular.otf}[
+    BoldFont=texgyretermes-bold.otf,
+    ItalicFont=texgyretermes-italic.otf,
+    BoldItalicFont=texgyretermes-bolditalic.otf
+]
+
+% 正文字号：小四（12pt）
+\AtBeginDocument{\zihao{-4}}
+
+% 1.5 倍行距
+\setstretch{1.2}
+
+% 段落设置
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0pt}
+
+% ==========================================
+% 3. 标题格式
+% ==========================================
+\ctexset{
+    section = {
+        format = \heiti\zihao{4},
+        beforeskip = 1.5ex,
+        afterskip = 1ex
+    },
+    subsection = {
+        format = \heiti\zihao{-4},
+        beforeskip = 1ex,
+        afterskip = 0.5ex
+    },
+    subsubsection = {
+        format = \heiti\zihao{-4},
+        beforeskip = 0.8ex,
+        afterskip = 0.4ex
+    }
+}
+
+% ==========================================
+% 4. 图表设置
+% ==========================================
+\captionsetup{
+    font=small,
+    labelfont=bf,
+    labelsep=quad
+}
+
+% ==========================================
+% 5. 代码设置
+% ==========================================
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    frame=single,
+    breaklines=true,
+    tabsize=4,
+    showstringspaces=false,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{teal},
+    xleftmargin=1em
+}
+
+% ==========================================
+% 6. 页眉页脚
+% ==========================================
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{实验报告}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ==========================================
+% 7. 超链接
+% ==========================================
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue
+}
+
+% ==========================================
+% 正文开始
+% ==========================================
+\begin{document}
+
+\begin{center}
+    {\heiti\zihao{2} 基于 CLIP 的多模态情感分析}
+
+    \vspace{0.5cm}
+
+    \begin{tabular}{rlrl}
+        课程名称： & 当代人工智能 &
+        实验名称： & 实验五：多模态情感分析 \\
+        学生姓名： & 赵敏伊 &
+        学生学号： & 10245501442 \\
+    \end{tabular}
+
+    \vspace{0.2cm}
+
+    GitHub 仓库：\url{https://github.com/sorrru/exp5-multimodal-sentiment}
+\end{center}
+
+\vspace{0.3cm}
+
+% ==========================================
+\section{实验目的}
+% ==========================================
+
+本实验针对配对文本与图片的多模态情感分析任务，设计并实现一个基于 CLIP 双塔加融合头的
+三分类模型。具体目标包括：
+
+\begin{enumerate}
+    \item 理解多模态情感分析的问题定义，以及 CLIP 图文语义对齐的基本原理；
+    \item 掌握「冻结预训练主干 + 轻量融合头」的迁移学习方法；
+    \item 通过消融实验与受控对比，分析文本与图像两个模态的贡献，以及不同融合方式的差异。
+\end{enumerate}
+
+% ==========================================
+\section{实验环境}
+% ==========================================
+
+本实验的软硬件环境如下：
+
+\begin{itemize}
+    \item 操作系统：macOS 15（Apple Silicon，arm64）
+    \item 编程语言：Python 3.11
+    \item 深度学习框架：PyTorch 2.16.0、HuggingFace Transformers 5.27.1
+    \item 硬件：Apple M2（Metal/MPS，无 NVIDIA CUDA）
+    \item 预训练模型：\texttt{openai/clip-vit-base-patch32}
+\end{itemize}
+
+% ==========================================
+\section{实验原理}
+% ==========================================
+
+\subsection{问题定义}
+
+给定配对样本 $(x^{t}, x^{v})$，其中 $x^{t}$ 为文本、$x^{v}$ 为图像，
+预测对应的情感标签 $y$，取值为 negative、neutral 或 positive，属于三分类任务。
+训练集为 $\mathcal{D}=\{(x^{t}_i, x^{v}_i, y_i)\}_{i=1}^{N}$。
+
+\subsection{优化目标}
+
+冻结的 CLIP 双塔分别提取文本特征与图像特征
+$f^{t}_i=\mathrm{CLIP}_{t}(x^{t}_i)$、$f^{v}_i=\mathrm{CLIP}_{v}(x^{v}_i)$，
+融合头 $g_{\theta}$ 将两者融合后输出三类 logits，经 softmax 得到概率分布。
+模型最小化类别加权的交叉熵：
+\begin{equation}
+    \mathcal{L}(\theta)
+    =
+    -\frac{1}{N}\sum_{i=1}^{N}
+    w_{y_i}\,\log \operatorname{softmax}\!\left(g_{\theta}(f^{t}_i, f^{v}_i)\right)_{y_i},
+\end{equation}
+其中 $w_{y}$ 为按训练集类别频率倒数归一化得到的类别权重，用于缓解类别不平衡。
+
+% ==========================================
+\section{实验方法}
+% ==========================================
+
+\subsection{数据处理}
+
+对文本进行清洗：去除 URL、@提及与 RT 标记，将 hashtag 的 \texttt{\#} 剥离并保留关键词，
+同时保留 emoji（emoji 携带情感信号）。对图片在训练时做随机裁剪、水平翻转与颜色抖动增强。
+按标签分层划分训练集与验证集（85\% : 15\%，固定随机种子 42）。
+
+\subsection{模型实现}
+
+CLIP 主干冻结，文本与图像编码器各输出 512 维特征。融合头先把两个特征投影到 256 维，
+再按融合方式聚合，最后经两层 MLP（256--128--3）输出。融合算子支持三种，共享同一投影层
+与分类头，保证对比公平：
+
+\begin{lstlisting}[language=Python]
+class FusionHead(nn.Module):
+    def forward(self, text_emb, image_emb):
+        t = self.text_proj(text_emb)   # [B, 256]
+        i = self.img_proj(image_emb)   # [B, 256]
+        if self.fusion == "concat":    # Late Fusion
+            x = torch.cat([t, i], dim=-1)
+        elif self.fusion == "gated":   # 可学习门控
+            g = torch.sigmoid(self.gate(torch.cat([t, i], dim=-1)))
+            x = g * t + (1 - g) * i
+        else:                          # 注意力加权
+            feat = torch.stack([t, i], dim=1)
+            w = torch.softmax(self.attn(feat), dim=1)
+            x = (feat * w).sum(dim=1)
+        return self.classifier(x)
+\end{lstlisting}
+
+优化采用 AdamW，学习率 $1\times10^{-3}$、权重衰减 $1\times10^{-4}$，前 10\% 步线性预热，
+批量大小 64，最多 20 轮并早停（patience 5），使用类别加权交叉熵。
+
+% ==========================================
+\section{实验结果与分析}
+% ==========================================
+
+\subsection{定量结果}
+
+主模型（concat 融合、双模态）在验证集上的结果如表~\ref{tab:main} 所示。
+
+\begin{table}[H]
+    \centering
+    \caption{主模型在验证集上的各类别指标}
+    \label{tab:main}
+    \begin{tabular}{lccc}
+        \toprule
+        类别 & Precision & Recall & F1 \\
+        \midrule
+        negative & 0.7588 & 0.7207 & 0.7393 \\
+        neutral  & 0.3580 & 0.4603 & 0.4028 \\
+        positive & 0.8567 & 0.8352 & 0.8458 \\
+        \midrule
+        整体 & — & — & 准确率 0.7617 / 宏 F1 0.6626 / 加权 F1 0.7675 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+不同融合方式与消融实验的对比见表~\ref{tab:compare}。
+
+\begin{table}[H]
+    \centering
+    \caption{融合方式对比与消融实验}
+    \label{tab:compare}
+    \begin{tabular}{lccc}
+        \toprule
+        配置 & Accuracy & Macro-F1 & Weighted-F1 \\
+        \midrule
+        concat（双模态） & 0.7617 & 0.6626 & 0.7675 \\
+        gated（双模态）  & 0.7483 & \textbf{0.6672} & 0.7552 \\
+        attn（双模态）   & 0.7217 & 0.6472 & 0.7366 \\
+        仅文本          & 0.6983 & 0.6031 & 0.6996 \\
+        仅图像          & 0.6800 & 0.6133 & 0.7012 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+从表~\ref{tab:compare} 可以看出，双模态融合（0.6626）明显优于任一单模态
+（文本 0.6031、图像 0.6133），且两个单模态贡献相当、图像略强于文本。
+
+\subsection{可视化分析}
+
+图~\ref{fig:curves} 展示了主模型的训练与验证曲线，图~\ref{fig:cm} 为验证集混淆矩阵。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{../output/concat_both/training_curve.png}
+    \caption{主模型的训练与验证损失及验证集指标曲线}
+    \label{fig:curves}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{../output/concat_both/confusion_matrix.png}
+    \caption{主模型在验证集上的混淆矩阵}
+    \label{fig:cm}
+\end{figure}
+
+图~\ref{fig:bar} 汇总了三种融合方式与两种消融的指标对比。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{../output/report_bar_chart.png}
+    \caption{不同融合方式与消融实验的 Accuracy 与 Macro-F1 对比}
+    \label{fig:bar}
+\end{figure}
+
+% ==========================================
+\section{讨论}
+% ==========================================
+
+通过上述实验，我们观察到以下现象：
+
+\begin{enumerate}
+    \item \textbf{两个模态贡献相当，图像略强于文本}。图像单独宏 F1 为 0.6133、文本为 0.6031，
+          与该数据集的图片本身携带强情感信号（表情、色彩、场景）一致；二者融合后宏 F1 提升约 5 个百分点，
+          说明文本与图像提供了互补的语义线索。
+    \item \textbf{融合算子的影响有限}。gated 融合宏 F1 最高（0.6672），concat 在准确率上最优（0.7617），
+          attn 反而略有下降。说明在特征已被 CLIP 对齐的前提下，融合方式不是主要瓶颈。
+    \item \textbf{微调主干反而过拟合}。解冻 CLIP 主干后，验证宏 F1 由 0.6626 降至 0.6223，
+          训练损失一路下降而验证损失明显上升，说明 4000 条样本不足以微调约 1.5 亿参数的 CLIP，
+          从反面印证了「冻结主干」的必要性。
+    \item \textbf{Focal Loss 亦不适用}。改用 Focal Loss 后宏 F1 降至 0.5926，
+          原因在于该任务多数类（positive）的易分类样本恰好是模型主要得分来源，将其降权反而损害整体。
+    \item \textbf{neutral 类仍偏弱}。neutral 类 F1 仅 0.4028，源于其只占训练集约 10\% 的
+          极端不平衡，叠加其与 positive/negative 之间本就模糊的边界（误分类几乎全部是 positive 与 neutral 之间）。
+\end{enumerate}
+
+% ==========================================
+\section{实验总结}
+% ==========================================
+
+本实验实现了基于 CLIP 双塔加轻量融合头的多模态情感分析模型，验证集准确率 0.7617、宏 F1 0.6626。
+通过消融与受控对比，证明了文本与图像两个模态的互补作用，并确认「冻结主干」在小样本场景下的合理性。
+未来可进一步尝试更强的图文预训练模型（如 BLIP）、针对坏例的定向数据增强，以及更精细的类别不平衡处理。
+
+% ==========================================
+% 参考文献
+% ==========================================
+\begin{thebibliography}{9}
+
+\bibitem{radford2021}
+Radford A, Kim J W, Hallacy C, et al.
+Learning Transferable Visual Models From Natural Language Supervision.
+ICML, 2021.
+
+\bibitem{devlin2019}
+Devlin J, Chang M W, Lee K, et al.
+BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding.
+NAACL, 2019.
+
+\end{thebibliography}
+
+\end{document}
